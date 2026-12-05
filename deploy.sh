@@ -33,6 +33,8 @@ CADDY_SITE="/etc/caddy/golf.caddy"
 CADDYFILE="/etc/caddy/Caddyfile"
 MIN_RUST="1.99"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Laravel only answers requests for its own host (APP_URL) in production: local checks must say so
+probe() { curl -fsS -H "Host: $DOMAIN" "http://127.0.0.1:$1$2"; }
 
 say() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
@@ -53,7 +55,7 @@ if [ "${1:-}" = "status" ]; then
   for p in "${PORTS[@]}"; do
     state=$($SUDO systemctl is-active "$APP@$p" 2>/dev/null || true)
     rel=$($SUDO readlink -f "$APP_DIR/slot-$p" 2>/dev/null || true)
-    status=$(curl -fsS "http://127.0.0.1:$p/api/status" 2>/dev/null | head -c 200 || true)
+    status=$(probe "$p" /api/status 2>/dev/null | head -c 200 || true)
     echo "  $APP@$p: $state  release=$(basename "${rel:-none}")  $status"
   done
   exit 0
@@ -268,11 +270,14 @@ $SUDO systemctl reset-failed "$APP@$NEW" >/dev/null 2>&1 || true
 $SUDO systemctl start "$APP@$NEW"
 ok=""
 for _ in $(seq 1 30); do
-  if curl -fsS "http://127.0.0.1:$NEW/up" >/dev/null 2>&1 && curl -fsS "http://127.0.0.1:$NEW/api/status" >/dev/null 2>&1; then ok=1; break; fi
+  if probe "$NEW" /up >/dev/null 2>&1 && probe "$NEW" /api/status >/dev/null 2>&1; then ok=1; break; fi
   sleep 0.5
 done
 if [ -z "$ok" ]; then
   $SUDO journalctl -u "$APP@$NEW" -n 40 --no-pager || true
+  echo "--- /up and /api/status answered:"
+  probe "$NEW" /up 2>&1 | head -c 300 || true; echo
+  probe "$NEW" /api/status 2>&1 | head -c 300 || true; echo
   $SUDO systemctl stop "$APP@$NEW" || true
   $SUDO rm -rf "$RELEASE"
   die "The new version failed its health check. Nothing changed: the old version keeps running."
@@ -321,7 +326,7 @@ $SUDO systemctl enable "$APP@$NEW" >/dev/null 2>&1
 if [ -n "$OLD" ] && [ "$OLD" != "$NEW" ]; then
   $SUDO systemctl disable "$APP@$OLD" >/dev/null 2>&1 || true
   if $SUDO systemctl is-active --quiet "$APP@$OLD"; then
-    rooms=$(curl -fsS "http://127.0.0.1:$OLD/api/status" 2>/dev/null | sed -n 's/.*"rooms":\([0-9]*\).*/\1/p')
+    rooms=$(probe "$OLD" /api/status 2>/dev/null | sed -n 's/.*"rooms":\([0-9]*\).*/\1/p')
     say "Draining slot $OLD (${rooms:-0} room(s)): it exits by itself when those matches are over"
     $SUDO systemctl kill -s SIGUSR1 "$APP@$OLD"
   fi
