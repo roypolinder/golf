@@ -1,0 +1,33 @@
+[package]
+name = "golf"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "Polinder Golf: real-time multiplayer mini golf server (Laravel for Rust + raw WebSockets)"
+publish = false
+
+[[bin]]
+name = "golf"
+path = "src/main.rs"
+
+[dependencies]
+laravel-rust = { version = "0.2", default-features = false, features = ["database-postgres"] }
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+getrandom = "0.3"
+sha2 = "0.10"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+opt-level = 3
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
